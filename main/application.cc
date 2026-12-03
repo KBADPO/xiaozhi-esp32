@@ -304,8 +304,12 @@ void Application::Run() {
             display->UpdateStatusBar();
 
             if (GetDeviceState() == kDeviceStateListening && clock_ticks_ >= 30 && !IsVoiceDetected()) {
-                ESP_LOGI(TAG, "Listening inactivity timeout (30s), stopping listening");
-                HandleStopListeningEvent();
+                ESP_LOGI(TAG, "Listening inactivity timeout (30s), closing audio channel");
+                if (protocol_) {
+                    protocol_->CloseAudioChannel();
+                } else {
+                    SetDeviceState(kDeviceStateIdle);
+                }
             }
 
             // Print debug info every 10 seconds

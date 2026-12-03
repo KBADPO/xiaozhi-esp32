@@ -99,8 +99,6 @@ private:
     bool face_down_active_ = false;
     int face_down_ticks_ = 0;
     int shake_cooldown_ticks_ = 0;
-    int orient_ticks_ = 0;
-    lv_display_rotation_t current_rotation_ = LV_DISPLAY_ROTATION_0;
 
     void InitializePowerSaveTimer() {
         power_save_timer_ = new PowerSaveTimer(-1, 300, 900);
@@ -201,32 +199,6 @@ private:
                     app.ToggleChatState();
                 }
             }
-        }
-
-        // 4. Auto-rotate 0 <-> 180 deg when held upright or upside-down
-        lv_display_rotation_t target_rot = current_rotation_;
-        if (ay > 0.65f) {
-            target_rot = LV_DISPLAY_ROTATION_0;
-        } else if (ay < -0.65f) {
-            target_rot = LV_DISPLAY_ROTATION_180;
-        }
-        if (target_rot != current_rotation_) {
-            orient_ticks_++;
-            if (orient_ticks_ >= 8) {
-                orient_ticks_ = 0;
-                current_rotation_ = target_rot;
-                if (lvgl_port_lock(50)) {
-                    lv_display_set_rotation(lv_display_get_default(), current_rotation_);
-                    lvgl_port_unlock();
-                }
-                if (current_rotation_ == LV_DISPLAY_ROTATION_180) {
-                    Application::GetInstance().Schedule([this]() {
-                        GetDisplay()->SetEmotion("silly");
-                    });
-                }
-            }
-        } else {
-            orient_ticks_ = 0;
         }
     }
 
@@ -420,13 +392,14 @@ public:
     }
 
     virtual bool GetBatteryLevel(int &level, bool &charging, bool &discharging) override {
-        static bool last_discharging = false;
+        static bool last_on_battery = false;
         charging = pmic_->IsCharging();
         discharging = pmic_->IsDischarging();
-        if (discharging != last_discharging)
+        bool on_battery = !charging;
+        if (on_battery != last_on_battery)
         {
-            power_save_timer_->SetEnabled(discharging);
-            last_discharging = discharging;
+            power_save_timer_->SetEnabled(on_battery);
+            last_on_battery = on_battery;
         }
 
         level = pmic_->GetBatteryLevel();
