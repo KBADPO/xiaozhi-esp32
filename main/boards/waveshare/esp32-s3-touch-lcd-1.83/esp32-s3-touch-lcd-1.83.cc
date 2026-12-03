@@ -97,8 +97,10 @@ private:
     PowerSaveTimer* power_save_timer_;
     bool in_sleep_mode_ = false;
     bool face_down_active_ = false;
+    bool last_on_battery_ = false;
     int face_down_ticks_ = 0;
     int shake_cooldown_ticks_ = 0;
+    int batt_check_ticks_ = 0;
 
     void InitializePowerSaveTimer() {
         power_save_timer_ = new PowerSaveTimer(-1, 300, 900);
@@ -145,6 +147,16 @@ private:
         float mag = std::sqrt(ax * ax + ay * ay + az * az);
         float delta_g = std::fabs(mag - 1.0f);
         float gyro_sum = std::fabs(gx) + std::fabs(gy) + std::fabs(gz);
+
+        // 0. Check battery/charging state every 1s so PowerSaveTimer enables reliably when unplugged
+        if (++batt_check_ticks_ >= 10) {
+            batt_check_ticks_ = 0;
+            bool on_battery = (pmic_ != nullptr) ? !pmic_->IsCharging() : true;
+            if (on_battery != last_on_battery_) {
+                last_on_battery_ = on_battery;
+                power_save_timer_->SetEnabled(on_battery);
+            }
+        }
 
         // 1. Raise-to-wake when sleeping
         if (in_sleep_mode_ && !face_down_active_ && (delta_g > 0.28f || gyro_sum > 80.0f)) {
@@ -342,6 +354,7 @@ private:
                 int dim_min = properties["dim_minutes"].value<int>();
                 int off_min = properties["off_minutes"].value<int>();
                 Settings settings("wifi", true);
+                settings.SetBool("sleep_mode", (dim_min > 0 || off_min > 0));
                 settings.SetInt("sleep_dim_min", dim_min);
                 settings.SetInt("sleep_off_min", off_min);
                 if (power_save_timer_ != nullptr) {
@@ -392,14 +405,13 @@ public:
     }
 
     virtual bool GetBatteryLevel(int &level, bool &charging, bool &discharging) override {
-        static bool last_on_battery = false;
         charging = pmic_->IsCharging();
         discharging = pmic_->IsDischarging();
         bool on_battery = !charging;
-        if (on_battery != last_on_battery)
+        if (on_battery != last_on_battery_)
         {
             power_save_timer_->SetEnabled(on_battery);
-            last_on_battery = on_battery;
+            last_on_battery_ = on_battery;
         }
 
         level = pmic_->GetBatteryLevel();
