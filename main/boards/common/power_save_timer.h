@@ -22,10 +22,10 @@ public:
     void OnShutdownRequest(std::function<void()> callback);
     // Reset the idle countdown and shutdown request, and exit sleep mode if active.
     void WakeUp();
+    void ApplySettings();
 
 private:
     void PowerSaveCheck();
-    void ApplySettings();
     void ExitSleepMode();
 
     esp_timer_handle_t power_save_timer_ = nullptr;

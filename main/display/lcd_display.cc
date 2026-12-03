@@ -1128,27 +1128,32 @@ void LcdDisplay::SetupUI() {
     lv_obj_add_flag(container_, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(container_, OnScreenTapCallback, LV_EVENT_SHORT_CLICKED, nullptr);
 
-    /* Bottom layer: emoji_box_ - upper-center display for big expressive eyes */
+    /* Bottom layer: emoji_box_ - upper-center display for 2x scaled emojis */
     emoji_box_ = lv_obj_create(screen);
-    lv_obj_set_size(emoji_box_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_size(emoji_box_, 136, 136);
     lv_obj_set_style_bg_opa(emoji_box_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_pad_all(emoji_box_, 0, 0);
     lv_obj_set_style_border_width(emoji_box_, 0, 0);
+    lv_obj_set_scrollbar_mode(emoji_box_, LV_SCROLLBAR_MODE_OFF);
     lv_obj_add_flag(emoji_box_, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(emoji_box_, OnScreenTapCallback, LV_EVENT_SHORT_CLICKED, nullptr);
-    lv_obj_align(emoji_box_, LV_ALIGN_TOP_MID, 0, 41);
+    lv_obj_align(emoji_box_, LV_ALIGN_TOP_MID, 0, 36);
 
     emoji_label_ = lv_label_create(emoji_box_);
     lv_obj_set_style_text_font(emoji_label_, large_icon_font, 0);
     lv_obj_set_style_text_color(emoji_label_, lvgl_theme->text_color(), 0);
     lv_label_set_text(emoji_label_, MATERIAL_SYMBOLS_ROBOT_2);
-    lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_transform_scale(emoji_label_, 512, 0);
+    lv_obj_set_style_transform_pivot_x(emoji_label_, LV_PCT(50), 0);
+    lv_obj_set_style_transform_pivot_y(emoji_label_, LV_PCT(50), 0);
+    lv_obj_add_flag(emoji_label_, LV_OBJ_FLAG_EVENT_BUBBLE);
+    lv_obj_center(emoji_label_);
 
     emoji_image_ = lv_img_create(emoji_box_);
+    lv_image_set_scale(emoji_image_, 512);
+    lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_center(emoji_image_);
     lv_obj_add_flag(emoji_image_, LV_OBJ_FLAG_HIDDEN);
-
-    CreateFaceUI(emoji_box_);
 
     /* Middle layer: preview_image_ - centered display */
     preview_image_ = lv_image_create(screen);

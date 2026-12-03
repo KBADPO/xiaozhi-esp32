@@ -63,7 +63,7 @@ private:
         power_save_timer_ = new PowerSaveTimer(-1, 300, 900);
         power_save_timer_->OnEnterSleepMode([this]() {
             GetDisplay()->SetPowerSaveMode(true);
-            GetBacklight()->SetBrightness(20); });
+            GetBacklight()->SetBrightness(0); });
         power_save_timer_->OnExitSleepMode([this]() {
             GetDisplay()->SetPowerSaveMode(false);
             GetBacklight()->RestoreBrightness(); });
@@ -199,6 +199,23 @@ private:
             "**CAUTION** You must ask the user to confirm this action.",
             PropertyList(), [this](const PropertyList& properties) {
                 EnterWifiConfigMode();
+                return true;
+            });
+
+        mcp_server.AddTool("self.power.set_sleep_timer",
+            "Set screen dim timeout (dim_minutes, 0 to disable) and auto power-off timeout (off_minutes, 0 to disable).",
+            PropertyList({
+                Property("dim_minutes", kPropertyTypeInteger, 0, 1440),
+                Property("off_minutes", kPropertyTypeInteger, 0, 1440)
+            }), [this](const PropertyList& properties) {
+                int dim_min = properties["dim_minutes"].value<int>();
+                int off_min = properties["off_minutes"].value<int>();
+                Settings settings("wifi", true);
+                settings.SetInt("sleep_dim_min", dim_min);
+                settings.SetInt("sleep_off_min", off_min);
+                if (power_save_timer_ != nullptr) {
+                    power_save_timer_->ApplySettings();
+                }
                 return true;
             });
     }
