@@ -1,0 +1,33 @@
+name: Build Waveshare 1.83 Custom
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build waveshare-esp32-s3-touch-lcd-1.83
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build waveshare-esp32-s3-touch-lcd-1.83
+        shell: bash
+        run: |
+          source "$IDF_PATH/export.sh"
+          python scripts/build.py waveshare/esp32-s3-touch-lcd-1.83 --name esp32-s3-touch-lcd-1.83
+
+      - name: Upload merged-binary.bin
+        uses: actions/upload-artifact@v7
+        with:
+          name: xiaozhi-waveshare-1.83-custom-${{ github.sha }}
+          path: build/merged-binary.bin
+          if-no-files-found: error
