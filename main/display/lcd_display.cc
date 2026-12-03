@@ -1230,11 +1230,10 @@ void LcdDisplay::SetupUI() {
     lv_label_set_text(status_label_, Lang::Strings::INITIALIZING);
     lv_obj_align(status_label_, LV_ALIGN_CENTER, 0, 0);
 
-    /* Bottom bar - multiline wrapped & vertically scrollable by touch */
+    /* Bottom bar - fixed viewport height (42% of screen), vertically scrollable by touch */
     bottom_bar_ = lv_obj_create(screen);
     lv_obj_set_width(bottom_bar_, LV_HOR_RES - lvgl_theme->spacing(4));
-    lv_obj_set_height(bottom_bar_, LV_SIZE_CONTENT);
-    lv_obj_set_style_max_height(bottom_bar_, LV_VER_RES * 42 / 100, 0);
+    lv_obj_set_height(bottom_bar_, LV_VER_RES * 42 / 100);
     lv_obj_set_style_radius(bottom_bar_, lvgl_theme->spacing(3), 0);
     lv_obj_set_style_bg_color(bottom_bar_, lvgl_theme->background_color(), 0);
     lv_obj_set_style_bg_opa(bottom_bar_, LV_OPA_70, 0);
@@ -1244,7 +1243,9 @@ void LcdDisplay::SetupUI() {
     lv_obj_set_style_border_color(bottom_bar_, lvgl_theme->border_color(), 0);
     lv_obj_set_style_border_opa(bottom_bar_, LV_OPA_30, 0);
     lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_SCROLL_ELASTIC);
     lv_obj_set_scroll_dir(bottom_bar_, LV_DIR_VER);
+    lv_obj_set_scroll_snap_y(bottom_bar_, LV_SCROLL_SNAP_NONE);
     lv_obj_set_scrollbar_mode(bottom_bar_, LV_SCROLLBAR_MODE_AUTO);
     lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(bottom_bar_, OnScreenTapCallback, LV_EVENT_SHORT_CLICKED, nullptr);
@@ -1254,6 +1255,7 @@ void LcdDisplay::SetupUI() {
     chat_message_label_ = lv_label_create(bottom_bar_);
     lv_label_set_text(chat_message_label_, "");
     lv_obj_set_width(chat_message_label_, LV_PCT(100));
+    lv_obj_set_height(chat_message_label_, LV_SIZE_CONTENT);
     lv_label_set_long_mode(chat_message_label_, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(chat_message_label_, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_set_style_text_color(chat_message_label_, lvgl_theme->text_color(), 0);
@@ -1326,16 +1328,19 @@ void LcdDisplay::SetChatMessage(const char* role, const char* content) {
         }
         return;
     }
+    bool text_changed = (content != nullptr && strcmp(lv_label_get_text(chat_message_label_), content) != 0);
     lv_anim_delete(chat_message_label_, nullptr);
-    lv_label_set_text(chat_message_label_, content);
+    lv_label_set_text(chat_message_label_, content != nullptr ? content : "");
     // Show bottom_bar_ only when there is content (and subtitle is not globally hidden)
     if (bottom_bar_ != nullptr) {
         if (content == nullptr || content[0] == '\0') {
             lv_obj_add_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
         } else if (!hide_subtitle_) {
             lv_obj_remove_flag(bottom_bar_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_scroll_to_y(bottom_bar_, 0, LV_ANIM_OFF);
-            lv_obj_align(bottom_bar_, LV_ALIGN_BOTTOM_MID, 0, -static_cast<LvglTheme*>(current_theme_)->spacing(2));
+            lv_obj_update_layout(bottom_bar_);
+            if (text_changed) {
+                lv_obj_scroll_to_y(bottom_bar_, 0, LV_ANIM_OFF);
+            }
         }
     }
 }
@@ -1381,20 +1386,21 @@ bool LcdDisplay::SetEmotion(const char* emotion) {
         return false;
     }
 
+    if (face_container_ != nullptr) {
+        DisplayLockGuard lock(this);
+        if (gif_controller_) {
+            gif_controller_->Stop();
+            gif_controller_.reset();
+        }
+        ApplyFaceEmotion(emotion);
+        emotion_uses_image_ = false;
+        ShowEmotion();
+        return true;
+    }
+
     auto emoji_collection = static_cast<LvglTheme*>(current_theme_)->emoji_collection();
     auto image = emoji_collection != nullptr ? emoji_collection->GetEmojiImage(emotion) : nullptr;
     if (image == nullptr) {
-        if (face_container_ != nullptr) {
-            DisplayLockGuard lock(this);
-            if (gif_controller_) {
-                gif_controller_->Stop();
-                gif_controller_.reset();
-            }
-            ApplyFaceEmotion(emotion);
-            emotion_uses_image_ = false;
-            ShowEmotion();
-            return true;
-        }
         auto lvgl_theme = static_cast<LvglTheme*>(current_theme_);
         const char* utf8 = noto_emoji_get_utf8(emotion);
         const lv_font_t* emotion_font = lvgl_theme->emoji_font()->font();
