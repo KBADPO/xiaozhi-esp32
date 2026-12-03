@@ -18,7 +18,9 @@
 
 #include <esp_lcd_touch_cst816s.h>
 #include <esp_lvgl_port.h>
+#include <esp_timer.h>
 #include <lvgl.h>
+#include <cmath>
 
 #define TAG "WaveshareEsp32s3TouchLCD1inch83"
 
@@ -51,22 +53,67 @@ public:
     }
 };
 
+class Qmi8658 : public I2cDevice {
+public:
+    Qmi8658(i2c_master_bus_handle_t i2c_bus, uint8_t addr) : I2cDevice(i2c_bus, addr) {}
+
+    bool Init() {
+        uint8_t who_am_i = ReadReg(0x00);
+        if (who_am_i != 0x05) {
+            ESP_LOGW(TAG, "QMI8658 not found (WHO_AM_I=0x%02X)", who_am_i);
+            return false;
+        }
+        WriteReg(0x02, 0x60);  // CTRL1: address auto-increment
+        WriteReg(0x03, 0x24);  // CTRL2: Accel +-8g, 250Hz
+        WriteReg(0x04, 0x54);  // CTRL3: Gyro +-512dps, 250Hz
+        WriteReg(0x08, 0x03);  // CTRL7: Enable Accel + Gyro
+        ESP_LOGI(TAG, "QMI8658 IMU initialized (0x%02X)", device_address_);
+        return true;
+    }
+
+    void ReadAccelGyro(float& ax, float& ay, float& az, float& gx, float& gy, float& gz) {
+        uint8_t buf[12] = {0};
+        ReadRegs(0x35, buf, sizeof(buf));
+        auto to_i16 = [&](int idx) -> int16_t {
+            return static_cast<int16_t>(buf[idx] | (buf[idx + 1] << 8));
+        };
+        ax = to_i16(0) / 4096.0f;
+        ay = to_i16(2) / 4096.0f;
+        az = to_i16(4) / 4096.0f;
+        gx = to_i16(6) / 64.0f;
+        gy = to_i16(8) / 64.0f;
+        gz = to_i16(10) / 64.0f;
+    }
+};
+
 class WaveshareEsp32s3TouchLCD1inch83 : public WifiBoard {
 private:
     i2c_master_bus_handle_t i2c_bus_;
     Pmic* pmic_ = nullptr;
+    Qmi8658* qmi8658_ = nullptr;
+    esp_timer_handle_t imu_timer_ = nullptr;
     Button boot_button_;
     Display* display_;
     PowerSaveTimer* power_save_timer_;
+    bool in_sleep_mode_ = false;
+    bool face_down_active_ = false;
+    int face_down_ticks_ = 0;
+    int shake_cooldown_ticks_ = 0;
+    int orient_ticks_ = 0;
+    lv_display_rotation_t current_rotation_ = LV_DISPLAY_ROTATION_0;
 
     void InitializePowerSaveTimer() {
         power_save_timer_ = new PowerSaveTimer(-1, 300, 900);
         power_save_timer_->OnEnterSleepMode([this]() {
+            in_sleep_mode_ = true;
             GetDisplay()->SetPowerSaveMode(true);
             GetBacklight()->SetBrightness(0); });
         power_save_timer_->OnExitSleepMode([this]() {
+            in_sleep_mode_ = false;
             GetDisplay()->SetPowerSaveMode(false);
-            GetBacklight()->RestoreBrightness(); });
+            if (!face_down_active_) {
+                GetBacklight()->RestoreBrightness();
+            } });
         power_save_timer_->OnShutdownRequest([this](){ 
             pmic_->PowerOff(); });
         power_save_timer_->SetEnabled(true);
@@ -89,6 +136,118 @@ private:
     void InitializeAxp2101() {
         ESP_LOGI(TAG, "Init AXP2101");
         pmic_ = new Pmic(i2c_bus_, 0x34);
+    }
+
+    void PollImu() {
+        if (qmi8658_ == nullptr) {
+            return;
+        }
+        float ax = 0, ay = 0, az = 0, gx = 0, gy = 0, gz = 0;
+        qmi8658_->ReadAccelGyro(ax, ay, az, gx, gy, gz);
+        float mag = std::sqrt(ax * ax + ay * ay + az * az);
+        float delta_g = std::fabs(mag - 1.0f);
+        float gyro_sum = std::fabs(gx) + std::fabs(gy) + std::fabs(gz);
+
+        // 1. Raise-to-wake when sleeping
+        if (in_sleep_mode_ && !face_down_active_ && (delta_g > 0.28f || gyro_sum > 80.0f)) {
+            power_save_timer_->WakeUp();
+        }
+
+        // 2. Face-down detection: stop conversation and turn off screen
+        if (az < -0.82f && std::fabs(ax) < 0.45f && std::fabs(ay) < 0.45f) {
+            if (face_down_ticks_ < 10) {
+                face_down_ticks_++;
+            }
+            if (face_down_ticks_ == 8 && !face_down_active_) {
+                face_down_active_ = true;
+                GetBacklight()->SetBrightness(0);
+                auto& app = Application::GetInstance();
+                app.Schedule([&app]() {
+                    auto st = app.GetDeviceState();
+                    if (st == kDeviceStateSpeaking) {
+                        app.AbortSpeaking(kAbortReasonNone);
+                    } else if (st == kDeviceStateListening) {
+                        app.StopListening();
+                    }
+                });
+            }
+        } else {
+            face_down_ticks_ = 0;
+            if (face_down_active_ && az > -0.45f) {
+                face_down_active_ = false;
+                if (!in_sleep_mode_) {
+                    GetBacklight()->RestoreBrightness();
+                }
+            }
+        }
+
+        // 3. Shake detection (with 3s cooldown)
+        if (shake_cooldown_ticks_ > 0) {
+            shake_cooldown_ticks_--;
+        } else if (!face_down_active_) {
+            if (delta_g > 1.85f) {
+                shake_cooldown_ticks_ = 30;
+                power_save_timer_->WakeUp();
+                auto& app = Application::GetInstance();
+                app.Schedule([this]() {
+                    GetDisplay()->SetEmotion("shocked");
+                    GetDisplay()->SetChatMessage("system", "Ой! Не тряси мене так!");
+                });
+            } else if (delta_g > 1.15f) {
+                shake_cooldown_ticks_ = 30;
+                power_save_timer_->WakeUp();
+                auto& app = Application::GetInstance();
+                if (app.GetDeviceState() == kDeviceStateIdle) {
+                    app.ToggleChatState();
+                }
+            }
+        }
+
+        // 4. Auto-rotate 0 <-> 180 deg when held upright or upside-down
+        lv_display_rotation_t target_rot = current_rotation_;
+        if (ay > 0.65f) {
+            target_rot = LV_DISPLAY_ROTATION_0;
+        } else if (ay < -0.65f) {
+            target_rot = LV_DISPLAY_ROTATION_180;
+        }
+        if (target_rot != current_rotation_) {
+            orient_ticks_++;
+            if (orient_ticks_ >= 8) {
+                orient_ticks_ = 0;
+                current_rotation_ = target_rot;
+                if (lvgl_port_lock(50)) {
+                    lv_display_set_rotation(lv_display_get_default(), current_rotation_);
+                    lvgl_port_unlock();
+                }
+                if (current_rotation_ == LV_DISPLAY_ROTATION_180) {
+                    Application::GetInstance().Schedule([this]() {
+                        GetDisplay()->SetEmotion("silly");
+                    });
+                }
+            }
+        } else {
+            orient_ticks_ = 0;
+        }
+    }
+
+    void InitializeImu() {
+        qmi8658_ = new Qmi8658(i2c_bus_, 0x6B);
+        if (!qmi8658_->Init()) {
+            delete qmi8658_;
+            qmi8658_ = nullptr;
+            return;
+        }
+        esp_timer_create_args_t imu_timer_args = {
+            .callback = [](void* arg) {
+                static_cast<WaveshareEsp32s3TouchLCD1inch83*>(arg)->PollImu();
+            },
+            .arg = this,
+            .dispatch_method = ESP_TIMER_TASK,
+            .name = "imu_timer",
+            .skip_unhandled_events = true,
+        };
+        ESP_ERROR_CHECK(esp_timer_create(&imu_timer_args, &imu_timer_));
+        ESP_ERROR_CHECK(esp_timer_start_periodic(imu_timer_, 100 * 1000));  // 100ms
     }
 
     void InitializeSpi() {
@@ -225,6 +384,7 @@ public:
         InitializePowerSaveTimer();
         InitializeCodecI2c();
         InitializeAxp2101();
+        InitializeImu();
         InitializeSpi();
         InitializeDisplay();
         InitializeTouch();
