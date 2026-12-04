@@ -1,3 +1,27 @@
+# Custom Xiaozhi Firmware (Waveshare ESP32-S3-Touch-LCD-1.83)
+
+> **Серверний Add-on для Home Assistant / Home Assistant Add-on:** [KBADPO/xiaozhi-ha-addon](https://github.com/KBADPO/xiaozhi-ha-addon)
+
+### 🇺🇦 Особливості цієї кастомної збірки (`waveshare/esp32-s3-touch-lcd-1.83`)
+* **Збільшені кольорові смайли (2x)** та зміщені від закруглених кутів іконки Wi-Fi/батареї.
+* **Багаторядковий текст із ручною прокруткою** (вертикальний скрол пальцем без відскоку).
+* **Керування тапом по екрану** (короткий тап запускає/зупиняє діалог).
+* **Автотаймаут 30 секунд:** після відповіді та 30 с тиші мікрофон вимикається, канал закривається, а текст зникає.
+* **Вейк-слово:** `Hi ESP` (`hiesp`, офлайн ESP-SR).
+* **Гіроскоп/акселерометр `QMI8658`:** прокидання при піднятті в руки, миттєве гасіння та стоп при перевертанні екраном вниз, запуск струшуванням.
+* **Енергозбереження та MCP:** повне гасіння підсвітки (`0%`) у сні на батареї + MCP-інструмент `self.power.set_sleep_timer` для керування таймерами із сервера [xiaozhi-ha-addon](https://github.com/KBADPO/xiaozhi-ha-addon).
+
+### 🇬🇧 Custom Build Features (`waveshare/esp32-s3-touch-lcd-1.83`)
+* **2x scaled colorful Twemoji** and top-bar icons padded away from rounded screen corners.
+* **Multiline scrollable chat text** (touch vertical scroll without snap-back).
+* **Tap-to-talk** anywhere on the screen (`LV_EVENT_SHORT_CLICKED`).
+* **30-second inactivity timeout:** stops listening, closes audio channel, and clears text.
+* **Offline wake word:** `Hi ESP` (`hiesp` via ESP-SR).
+* **QMI8658 IMU gestures:** raise-to-wake from sleep, face-down stop & screen off, shake-to-talk / shocked reaction.
+* **Power & MCP:** `0%` backlight in battery sleep mode + `self.power.set_sleep_timer` MCP tool controlled from [KBADPO/xiaozhi-ha-addon](https://github.com/KBADPO/xiaozhi-ha-addon).
+
+---
+
 # An MCP-based Chatbot
 
 (English | [中文](README_zh.md) | [日本語](README_ja.md))
