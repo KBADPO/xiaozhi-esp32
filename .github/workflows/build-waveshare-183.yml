@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           source "$IDF_PATH/export.sh"
-          python scripts/build.py waveshare/esp32-s3-touch-lcd-1.83 --name esp32-s3-touch-lcd-1.83
+          python scripts/build.py waveshare/esp32-s3-touch-lcd-1.83 --name esp32-s3-touch-lcd-1.83 --wake-word wn9_jarvis_tts
 
       - name: Upload merged-binary.bin
         uses: actions/upload-artifact@v7
